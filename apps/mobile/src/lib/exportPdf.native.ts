@@ -239,27 +239,13 @@ export async function downloadSubmissionPdf(
     throw err instanceof Error ? err : new Error('Unable to verify PDF file.');
   }
 
-  try {
-    await shareFileNative(uri, {
-      mimeType: 'application/pdf',
-      dialogTitle: 'Share submission PDF',
-      uti: 'com.adobe.pdf',
-      message: 'Submission PDF attached.',
-    });
-    return uri;
-  } catch (err) {
-    // If sharing fails or the user cancels, offer print as a backup but do
-    // not hide the original error from callers.
-    try {
-      await Print.printAsync({ uri });
-    } catch {
-      // swallow; at this point the file still exists at `uri` or `dest`
-    }
-    throw err;
-  }
-
-  // NOTE: We only reach here if the caller ignores the thrown error.
-
+  await shareFileNative(uri, {
+    mimeType: 'application/pdf',
+    dialogTitle: 'Share submission PDF',
+    uti: 'com.adobe.pdf',
+    message: 'Submission PDF attached.',
+  });
+  return uri;
 }
 
 // Keep a default export shape if other modules import it that way.

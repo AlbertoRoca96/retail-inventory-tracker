@@ -52,6 +52,15 @@ try {
   await db.exec(await readFile(new URL('../migrations/20261103035000_report_twenty_photos.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../migrations/20261103040000_reports_backend_integration.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../migrations/20261103050000_report_write_integrity.sql', import.meta.url), 'utf8'));
+  const brandsBefore = await db.query('select * from public.report_brands order by slug');
+  const brandMigration = await readFile(new URL('../migrations/20261201000000_lone_oak_coffee_brand.sql', import.meta.url), 'utf8');
+  await db.exec(brandMigration);
+  await db.exec(brandMigration); // Repeated deployments must not duplicate brands.
+  const brandsAfter = await db.query("select * from public.report_brands where slug <> 'lone-oak-coffee' order by slug");
+  assert.deepEqual(brandsAfter.rows, brandsBefore.rows, 'existing brands must be unchanged');
+  const loneOak = await db.query("select name,is_active,sort_order from public.report_brands where slug='lone-oak-coffee'");
+  assert.deepEqual(loneOak.rows, [{ name: 'Lone Oak Coffee', is_active: true, sort_order: 40 }]);
+  console.log('PASS: Lone Oak Coffee catalogue migration is additive and idempotent.');
   const source = await readFile(new URL('./rpc.local-test.sql', import.meta.url), 'utf8');
   // Remove psql-only disposable-database guard: this runner creates memory-only DB.
   const sql = source.slice(source.indexOf('begin;'), source.indexOf("\\echo 'RPC local tests passed"));

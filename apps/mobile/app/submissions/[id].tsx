@@ -204,7 +204,6 @@ export default function Submission() {
 
   if (!row) return null;
 
-  const hasExtendedReport = !!(row.store_number || row.store_chain || row.products?.length);
   const shareSubmission = async () => {
     console.warn('[shareSubmission] tapped');
 
@@ -244,26 +243,17 @@ export default function Submission() {
 
       const tStart = Date.now();
 
-      // Native (iOS): prefer the streaming XLSX writer (no Edge 546 tantrums).
-      // Fallback to Supabase Edge if the native module isn't available.
-      if (Platform.OS === 'ios') {
-        try {
-          const streaming = await import('../../src/lib/submissionSpreadsheet.streaming.native');
-          await streaming.shareStreamingSubmissionSpreadsheet(submissionPayload as any, baseName);
-        } catch (streamErr) {
-          if (hasExtendedReport) throw new Error('On-device spreadsheet export failed. Use PDF or web export to include store and product details.');
-          console.warn('[shareSubmission] streaming XLSX failed, falling back to edge', streamErr);
-          const remote = await import('../../src/lib/submissionSpreadsheet.native');
-          await remote.shareSubmissionSpreadsheetFromEdge(row.id, baseName);
-        }
-      } else {
-        if (hasExtendedReport) throw new Error('Use PDF or web spreadsheet export to include store and product details on this device.');
-        const remote = await import('../../src/lib/submissionSpreadsheet.native');
-        await remote.shareSubmissionSpreadsheetFromEdge(row.id, baseName);
-      }
+      const { buildReportSpreadsheet } = await import('../../src/lib/buildReportSpreadsheet.native');
+      const path = await buildReportSpreadsheet(submissionPayload, baseName);
+      const { shareFileNative } = await import('../../src/lib/shareFile.native');
+      await shareFileNative(path, {
+        dialogTitle: 'Share spreadsheet',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        uti: 'org.openxmlformats.spreadsheetml.sheet',
+      });
 
       console.log('[shareSubmission] finished in', Date.now() - tStart, 'ms');
-      flash('success', 'Share sheet opened');
+      flash('success', 'Spreadsheet ready; delivery depends on your chosen app.');
     } catch (err: any) {
       console.warn('[shareSubmission] failed', err);
       Alert.alert('Share failed', err?.message ?? 'Unable to share this submission.');
@@ -317,23 +307,8 @@ export default function Submission() {
 
       const tBuildStart = Date.now();
 
-      const path = await (async () => {
-        if (Platform.OS === 'ios') {
-          try {
-            const streaming = await import('../../src/lib/submissionSpreadsheet.streaming.native');
-            return await streaming.buildStreamingSubmissionSpreadsheetToPath(submissionPayload as any, baseName);
-          } catch (streamErr) {
-            if (hasExtendedReport) throw new Error('On-device spreadsheet export failed. Use PDF or web export for the full report.');
-            console.warn('[sendSpreadsheetToChat] streaming XLSX failed, falling back to edge', streamErr);
-            const remote = await import('../../src/lib/submissionSpreadsheet.native');
-            return await remote.downloadSubmissionSpreadsheetToPath(row.id, baseName);
-          }
-        }
-
-        if (hasExtendedReport) throw new Error('Use PDF or web spreadsheet export for the full report on this device.');
-        const remote = await import('../../src/lib/submissionSpreadsheet.native');
-        return await remote.downloadSubmissionSpreadsheetToPath(row.id, baseName);
-      })();
+      const { buildReportSpreadsheet } = await import('../../src/lib/buildReportSpreadsheet.native');
+      const path = await buildReportSpreadsheet(submissionPayload, baseName);
 
       console.log('[sendSpreadsheetToChat] built file at', path, 'in', Date.now() - tBuildStart, 'ms');
 
@@ -399,7 +374,7 @@ export default function Submission() {
           Alert.alert('PDF ready', 'Check your downloads folder for the exported PDF.');
         } else {
           // Native: rely on the system share sheet UX only.
-          flash('success', 'Share sheet opened');
+          flash('success', 'PDF ready; delivery depends on your chosen app.');
         }
       }
     } catch (err: any) {

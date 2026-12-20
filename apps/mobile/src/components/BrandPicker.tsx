@@ -4,6 +4,7 @@ export const FALLBACK_REPORT_BRANDS = [
   'Richlands',
   'Billy Pie',
   'Ninja Kombucha',
+  'Lone Oak Coffee',
 ] as const;
 
 type Props = {

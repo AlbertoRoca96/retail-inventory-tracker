@@ -4,6 +4,7 @@
 // preserving the two-column photo grid through 20 slots.
 // This runs on-device so we avoid Supabase Edge CPU limits.
 import { MAX_REPORT_PHOTOS } from './reportPhotos';
+import { productExportRows, type ReportProduct } from './reportProducts';
 //
 // Performance notes:
 // - Resize/compress images using expo-image-manipulator (native) to avoid huge
@@ -33,6 +34,9 @@ async function yieldToUI(ms = 0) {
 
 export type SubmissionSpreadsheet = {
   store_site: string;
+  store_number?: string | null;
+  store_chain?: string | null;
+  products?: ReportProduct[];
   date: string;
   brand: string;
   store_location: string;
@@ -267,6 +271,9 @@ export async function buildSubmissionSpreadsheetFile(
 
   addRow('DATE', row.date);
   addRow('BRAND', row.brand);
+  addRow('STORE NUMBER', row.store_number || '');
+  addRow('STORE CHAIN', row.store_chain || '');
+  for (const [label, value] of productExportRows(row.products)) addRow(label, value);
   addRow('STORE LOCATION', row.store_location);
   addRow('LOCATIONS', row.location);
   addRow('CONDITIONS', row.conditions);

@@ -666,6 +666,7 @@ function ReportForm() {
   }, [uid]);
 
   useEffect(() => {
+    if (!uid) return;
     let cancelled = false;
     const loadBrands = async () => {
       const { data, error } = await supabase
@@ -681,7 +682,7 @@ function ReportForm() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [uid]);
 
   const getValues = useCallback((): FormValues => {
     return Object.fromEntries(Object.keys(getDefaultValues()).map(key => [key, formRef.current[key as keyof FormValues]])) as FormValues;
