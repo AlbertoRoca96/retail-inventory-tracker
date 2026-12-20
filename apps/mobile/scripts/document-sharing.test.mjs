@@ -13,7 +13,11 @@ function load(file, mocks) {
   }).outputText;
   const exports = {};
   vm.runInNewContext(output, {
-    exports, require: (name) => name in mocks ? mocks[name] : require(name),
+    exports, require: (name) => {
+      if (name in mocks) return mocks[name];
+      if (name === './exportTask') return load('src/lib/exportTask.ts', {});
+      return require(name);
+    },
     console, setTimeout, clearTimeout, Uint8Array, __DEV__: false,
   }, { filename: file });
   return exports;
@@ -177,11 +181,14 @@ for (const platform of ['ios', 'android']) {
           },
         },
       });
-      const result = await mod.buildReportSpreadsheet(payload, 'report');
-      const native = platform === 'ios' && streamingWorks;
-      assert.equal(result, native ? 'file:///native.xlsx' : 'file:///local.xlsx');
+      if (platform === 'ios' && !streamingWorks) {
+        await assert.rejects(mod.buildReportSpreadsheet(payload, 'report'), /Missing native module/);
+      } else {
+        const result = await mod.buildReportSpreadsheet(payload, 'report');
+        assert.equal(result, platform === 'ios' ? 'file:///native.xlsx' : 'file:///local.xlsx');
+      }
       assert.equal(nativeCalls, platform === 'ios' ? 1 : 0);
-      assert.equal(jsCalls, native ? 0 : 1);
+      assert.equal(jsCalls, platform === 'ios' ? 0 : 1, 'iPhone failures must never load ExcelJS');
     });
   }
 }

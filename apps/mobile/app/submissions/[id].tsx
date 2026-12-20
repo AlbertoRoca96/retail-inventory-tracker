@@ -14,6 +14,7 @@ import {
   Linking,
 } from 'react-native';
 import Button from '../../src/components/Button';
+import SubmissionSpreadsheetActions from '../../src/components/SubmissionSpreadsheetActions';
 import { router, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
 import { supabase } from '../../src/lib/supabase';
@@ -204,135 +205,6 @@ export default function Submission() {
 
   if (!row) return null;
 
-  const shareSubmission = async () => {
-    console.warn('[shareSubmission] tapped');
-
-    const baseName = sanitizeFileBase(buildSubmissionFileBase(row, submitterName));
-    const submissionPayload = {
-      store_site: row.store_site || '',
-      store_number: row.store_number || '', store_chain: row.store_chain || '', products: row.products,
-      date: row.date || '',
-      brand: row.brand || '',
-      store_location: row.store_location || '',
-      location: row.location || '',
-      conditions: row.conditions || '',
-      price_per_unit: row.price_per_unit ?? '',
-      shelf_space: row.shelf_space || '',
-      on_shelf: row.on_shelf ?? '',
-      tags: Array.isArray(row.tags) ? row.tags.join(', ') : (typeof row.tags === 'string' ? row.tags : ''),
-      notes: row.notes || '',
-      priority_level: row.priority_level ?? '',
-      submitted_by: submittedBy || '',
-      photo_urls: photoUrls,
-    };
-
-    try {
-      if (!photosReady) throw new Error('Photos are still loading or could not be resolved. Reload before exporting.');
-      if (!row.products) throw new Error('Products could not be loaded. Reload before exporting.');
-      console.log('[shareSubmission] building spreadsheet payload', {
-        baseName,
-        photos: submissionPayload.photo_urls?.length ?? 0,
-      });
-
-      if (Platform.OS === 'web') {
-        const mod = await import('../../src/lib/exportSpreadsheet.web');
-        await mod.downloadSubmissionSpreadsheet(submissionPayload as any, { fileNamePrefix: baseName });
-        flash('success', 'Spreadsheet downloaded');
-        return;
-      }
-
-      const tStart = Date.now();
-
-      const { buildReportSpreadsheet } = await import('../../src/lib/buildReportSpreadsheet.native');
-      const path = await buildReportSpreadsheet(submissionPayload, baseName);
-      const { shareFileNative } = await import('../../src/lib/shareFile.native');
-      await shareFileNative(path, {
-        dialogTitle: 'Share spreadsheet',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        uti: 'org.openxmlformats.spreadsheetml.sheet',
-      });
-
-      console.log('[shareSubmission] finished in', Date.now() - tStart, 'ms');
-      flash('success', 'Spreadsheet ready; delivery depends on your chosen app.');
-    } catch (err: any) {
-      console.warn('[shareSubmission] failed', err);
-      Alert.alert('Share failed', err?.message ?? 'Unable to share this submission.');
-      flash('error', 'Could not share submission');
-    } finally {
-    }
-  };
-
-  const sendSpreadsheetToChat = async () => {
-    console.warn('[sendSpreadsheetToChat] tapped');
-
-    const baseName = sanitizeFileBase(buildSubmissionFileBase(row, submitterName));
-    const submissionPayload = {
-      store_site: row.store_site || '',
-      store_number: row.store_number || '', store_chain: row.store_chain || '', products: row.products,
-      date: row.date || '',
-      brand: row.brand || '',
-      store_location: row.store_location || '',
-      location: row.location || '',
-      conditions: row.conditions || '',
-      price_per_unit: row.price_per_unit ?? '',
-      shelf_space: row.shelf_space || '',
-      on_shelf: row.on_shelf ?? '',
-      tags: Array.isArray(row.tags) ? row.tags.join(', ') : (typeof row.tags === 'string' ? row.tags : ''),
-      notes: row.notes || '',
-      priority_level: row.priority_level ?? '',
-      submitted_by: submittedBy || '',
-      photo_urls: photoUrls,
-    };
-
-    try {
-      if (!photosReady) throw new Error('Photos are still loading or could not be resolved. Reload before exporting.');
-      if (!row.products) throw new Error('Products could not be loaded. Reload before exporting.');
-      console.log('[sendSpreadsheetToChat] start', {
-        baseName,
-        photos: submissionPayload.photo_urls?.length ?? 0,
-      });
-
-      if (Platform.OS === 'web') {
-        const mod = await import('../../src/lib/exportSpreadsheet.web');
-        await mod.downloadSubmissionSpreadsheet(submissionPayload as any, { fileNamePrefix: baseName });
-        flash('success', 'Spreadsheet downloaded');
-        return;
-      }
-
-      if (!row.team_id) {
-        Alert.alert('Missing team', 'Cannot send spreadsheet without a team id.');
-        return;
-      }
-
-
-      const tBuildStart = Date.now();
-
-      const { buildReportSpreadsheet } = await import('../../src/lib/buildReportSpreadsheet.native');
-      const path = await buildReportSpreadsheet(submissionPayload, baseName);
-
-      console.log('[sendSpreadsheetToChat] built file at', path, 'in', Date.now() - tBuildStart, 'ms');
-
-      // Let the user choose a chat + recipient (team chat / submission chat / DM)
-      router.push({
-        pathname: '/chat/send-attachment',
-        params: {
-          teamId: row.team_id,
-          submissionId: row.id,
-          localPath: path,
-          fileName: `${baseName}.xlsx`,
-          type: 'excel',
-        },
-      });
-
-      flash('success', 'Choose where to send…');
-    } catch (err: any) {
-      console.warn('[sendSpreadsheetToChat] failed', err);
-      Alert.alert('Send failed', err?.message ?? 'Unable to send spreadsheet to chat.');
-      flash('error', 'Unable to send spreadsheet to chat');
-    } finally {
-    }
-  };
-
   const tagsText = Array.isArray(row.tags)
     ? row.tags.join(', ')
     : typeof row.tags === 'string'
@@ -340,8 +212,7 @@ export default function Submission() {
       : '';
   const submittedBy = submitterName || row.created_by || '';
 
-  const csvSaveLabel = Platform.OS === 'web' ? 'Download Spreadsheet' : 'Send Spreadsheet to Chat';
-  const buildPdfPayload = () => ({
+  const buildExportPayload = () => ({
     store_site: row.store_site || '',
     store_number: row.store_number || '', store_chain: row.store_chain || '', products: row.products,
     date: row.date || '',
@@ -368,7 +239,7 @@ export default function Submission() {
       const fn = (mod as any)?.downloadSubmissionPdf || (mod as any)?.default?.downloadSubmissionPdf;
       if (typeof fn === 'function') {
         const baseName = sanitizeFileBase(buildSubmissionFileBase(row, submitterName));
-        await fn(buildPdfPayload(), { fileNamePrefix: baseName });
+        await fn(buildExportPayload(), { fileNamePrefix: baseName });
         if (Platform.OS === 'web') {
           flash('success', 'PDF downloaded');
           Alert.alert('PDF ready', 'Check your downloads folder for the exported PDF.');
@@ -455,19 +326,14 @@ export default function Submission() {
         </View>
 
         <View style={styles.actionsGrid}>
-          <Button
-            title="Share Spreadsheet"
-            onPress={shareSubmission}
-            variant="primary"
-            fullWidth
-            accessibilityLabel="Share submission spreadsheet"
-          />
-          <Button
-            title={csvSaveLabel}
-            onPress={sendSpreadsheetToChat}
-            variant="primary"
-            fullWidth
-            accessibilityLabel={Platform.OS === 'web' ? 'Download spreadsheet file' : 'Send spreadsheet to team chat'}
+          <SubmissionSpreadsheetActions
+            key={row.id}
+            reportId={row.id}
+            teamId={row.team_id}
+            payload={{ ...buildExportPayload(), priority_level: row.priority_level ?? '', submitted_by: submittedBy }}
+            fileNamePrefix={sanitizeFileBase(buildSubmissionFileBase(row, submitterName))}
+            ready={photosReady && !!row.products}
+            onNotice={flash}
           />
           <Button
             title="Save PDF"

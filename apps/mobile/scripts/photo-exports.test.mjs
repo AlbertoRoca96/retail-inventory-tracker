@@ -22,6 +22,7 @@ function load(file, mocks = {}, globals = {}) {
   vm.runInNewContext(output, {
     exports, require: (name) => {
       if (name in mocks) return mocks[name];
+      if (name === './exportTask') return load('src/lib/exportTask.ts');
       if (name === './reportPhotos') return { MAX_REPORT_PHOTOS: 20, REPORT_PHOTO_SLOTS: slots };
       if (name === './reportProducts') return { productExportRows: () => [] };
       return require(name);
@@ -120,8 +121,8 @@ test('iOS streaming passes every image path to native in slot order', async () =
   const mod = load('src/lib/submissionSpreadsheet.streaming.native.ts', {
     'react-native': { Platform: { OS: 'ios' } },
     'expo-file-system/legacy': {
-      temporaryDirectory: 'file:///tmp/', deleteAsync: async () => {},
-      downloadAsync: async (url) => ({ uri: url }),
+      cacheDirectory: 'file:///app-cache/', deleteAsync: async () => {},
+      getInfoAsync: async () => ({ exists: true, isDirectory: false, size: 100 }),
     },
     'expo-image-manipulator': {
       SaveFormat: { JPEG: 'jpeg' },

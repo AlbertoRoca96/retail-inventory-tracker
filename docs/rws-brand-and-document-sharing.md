@@ -16,7 +16,7 @@ The supplied screenshot shows an iPhone Messages conversation labelled **Text Me
 - Before sharing documents, show the actual attachment size and SMS/MMS limitations, with Cancel and Choose app actions. This is guidance, not a carrier-delivery guarantee.
 - Sharing cancellation does not trigger another transport. PDF sharing errors no longer open an unrelated print dialog.
 - Split spreadsheet **generation** fallback from **sharing**, so a sharing error never generates a second spreadsheet or tries a second share sheet.
-- iOS prefers the existing streaming writer; Android and iOS generation fallback use the on-device ExcelJS builder, now including store number, chain, products, zero quantities and expiry dates. No older Edge export fallback that omits those fields.
+- iOS uses only the native streaming writer. Its failures now surface directly instead of loading ExcelJS on the iPhone; see `rws-spreadsheet-freeze-fix.md`. Android retains the on-device ExcelJS builder, including store number, chain, products, zero quantities and expiry dates. No older Edge export fallback that omits those fields.
 - Both native spreadsheet share and in-app chat preparation use the same builder. Existing 20-photo/two-column layouts remain intact. PDFs are not silently reduced or stripped to fit an arbitrary SMS limit.
 - Status messages describe file readiness, not delivery confirmation. RWS cannot observe whether a selected external app/carrier delivers the attachment.
 
@@ -29,10 +29,10 @@ The supplied screenshot shows an iPhone Messages conversation labelled **Text Me
 From `apps/mobile`:
 
 ```cmd
-node --test scripts/document-sharing.test.mjs scripts/photo-exports.test.mjs scripts/report-integration.test.mjs
+node --test scripts/document-sharing.test.mjs scripts/photo-exports.test.mjs scripts/report-integration.test.mjs scripts/spreadsheet-responsiveness.test.mjs
 ```
 
-41 tests pass, including iOS/Android provider calls with 2.5 MB PDF and XLSX metadata, cancelled/dismissed share, missing/empty/incomplete file rejection, unique filenames, no text/print fallback, complete store/product workbook rows and the existing 20-photo export/retry checks. The tests mock native OS APIs; they do not prove real-device delivery.
+63 mobile tests pass, including iOS/Android provider calls with 2.5 MB PDF and XLSX metadata, cancelled/dismissed share, missing/empty/incomplete file rejection, unique filenames, no text/print fallback, complete store/product workbook rows and the existing 20-photo export/retry checks. The tests mock native OS APIs; they do not prove real-device delivery.
 
 Embedded PostgreSQL catalogue idempotency and existing RPC/RLS fixtures pass. Expo Doctor: 18/18. Local web, iOS Hermes and Android Hermes exports pass. Native Xcode/Gradle builds and physical sharing have **not** been run. Repository-wide TypeScript remains failing with 55 existing diagnostics; a compiler comparison against fresh main reports the same 55 and zero added diagnostics. Dependency advisories are not resolved by this task.
 
@@ -50,13 +50,14 @@ npm ci
 ### TestFlight for the iPhone tester (no Metro needed)
 
 ```cmd
-npx eas-cli@latest build --platform ios --profile testflight
+npm run bump:build
+npx eas-cli@latest build -p ios -e production --no-wait
 ```
 
 After success, copy that build's **ID** from EAS, replace `YOUR_IOS_BUILD_ID` below, and submit that exact build (not an unrelated `--latest` build):
 
 ```cmd
-npx eas-cli@latest submit --platform ios --profile testflight --id YOUR_IOS_BUILD_ID
+npx eas-cli@latest submit -p ios -e production --id YOUR_IOS_BUILD_ID --wait
 ```
 
 Wait for Apple processing and make the build available to the existing TestFlight group if required. Install/update through TestFlight on the tester's iPhone. Existing app identifier, signing account and tester setup remain unchanged. Check EAS credits and Apple account prompts; no purchase is authorized by these instructions.
