@@ -11,6 +11,7 @@ export async function downloadSubmissionSpreadsheet(
   return downloadSubmissionExcel(row, opts);
 }
 
+export { buildSubmissionExcelBlob } from './exportExcel';
 export type { SubmissionExcel } from './exportExcel';
 
 export default { downloadSubmissionSpreadsheet };

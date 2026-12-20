@@ -23,10 +23,11 @@ function load(file, mocks = {}, globals = {}) {
     exports, require: (name) => {
       if (name in mocks) return mocks[name];
       if (name === './exportTask') return load('src/lib/exportTask.ts');
+      if (name === './browserDocuments') return { downloadBrowserDocument() {} };
       if (name === './reportPhotos') return { MAX_REPORT_PHOTOS: 20, REPORT_PHOTO_SLOTS: slots };
       if (name === './reportProducts') return { productExportRows: () => [] };
       return require(name);
-    }, console, setTimeout, clearTimeout, Uint8Array, Blob, ...globals,
+    }, console, setTimeout, clearTimeout, Uint8Array, Blob, AbortController, ...globals,
   }, { filename: file });
   return exports;
 }
@@ -156,6 +157,7 @@ test('native ExcelJS fallback includes every photo and rejects missing image dat
       cacheDirectory: 'file:///tmp/', documentDirectory: 'file:///docs/', EncodingType: { Base64: 'base64' },
       downloadAsync: async (_url, dest) => ({ uri: dest }),
       deleteAsync: async () => {}, makeDirectoryAsync: async () => {}, writeAsStringAsync: async () => {},
+      getInfoAsync: async () => ({ exists: true, isDirectory: false, size: 1024 }),
     },
     'expo-image-manipulator': {
       SaveFormat: { JPEG: 'jpeg' },

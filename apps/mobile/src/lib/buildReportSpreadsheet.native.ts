@@ -17,7 +17,7 @@ export async function buildReportSpreadsheet(
   options.onProgress?.('Building spreadsheet…');
   const local = await import('./exportSpreadsheet.native');
   throwIfExportCancelled(options.signal);
-  const path = await local.buildSubmissionSpreadsheetFileWithRetries(payload, { fileNamePrefix });
+  const path = await local.buildSubmissionSpreadsheetFileWithRetries(payload, { ...options, fileNamePrefix });
   throwIfExportCancelled(options.signal);
   return path;
 }

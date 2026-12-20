@@ -260,7 +260,6 @@ EX_EXPORT_METHOD_AS(writeSubmissionXlsx,
       NSString *value = ToNSString(row[@"value"]);
       WriteKeyValueRow(worksheet, labelFmt, valueFmt, r, label, value);
       r++;
-      if (r > 60) break; // sanity cap
     }
   }
 

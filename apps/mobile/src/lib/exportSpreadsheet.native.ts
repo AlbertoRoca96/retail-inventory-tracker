@@ -4,6 +4,7 @@
 // preserving the two-column photo grid through 20 slots.
 // This runs on-device so we avoid Supabase Edge CPU limits.
 import { MAX_REPORT_PHOTOS } from './reportPhotos';
+import { throwIfExportCancelled, waitForExport, type ExportOptions } from './exportTask';
 import { productExportRows, type ReportProduct } from './reportProducts';
 //
 // Performance notes:
@@ -52,7 +53,7 @@ export type SubmissionSpreadsheet = {
   photo_urls: string[]; // up to MAX_REPORT_PHOTOS absolute URLs
 };
 
-type ExportOpts = {
+type ExportOpts = ExportOptions & {
   fileNamePrefix?: string;
   /** Internal tweak: allows retry wrapper to adjust image size/quality. */
   imagePreset?: ImagePreset;
@@ -140,12 +141,20 @@ function randomId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-async function downloadToTempFile(url: string): Promise<string> {
+async function downloadToTempFile(url: string, options: ExportOptions): Promise<string> {
   const baseDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
   if (!baseDir) throw new Error('No writable directory available for image downloads.');
   const dest = `${baseDir}xlsx-img-${randomId()}.jpg`;
-  const out = await FileSystem.downloadAsync(url, dest);
-  return out.uri;
+  throwIfExportCancelled(options.signal);
+  const download = FileSystem.downloadAsync(url, dest);
+  try {
+    const out = await waitForExport(download, { ...options, timeoutMs: 30_000, stage: 'Photo download' });
+    if (out.status !== undefined && (out.status < 200 || out.status >= 300)) throw new Error('Photo download failed.');
+    return out.uri;
+  } catch (error) {
+    void download.then(() => safeDelete(dest), () => safeDelete(dest));
+    throw error;
+  }
 }
 
 async function safeDelete(uri: string) {
@@ -163,8 +172,11 @@ async function safeDelete(uri: string) {
  */
 async function fetchImageAsDataUriResized(
   url: string,
-  preset: ImagePreset
+  preset: ImagePreset,
+  options: ExportOptions
 ): Promise<string | null> {
+  let tmp: string | undefined;
+  let processing: ReturnType<typeof ImageManipulator.manipulateAsync> | undefined;
   try {
     const started = Date.now();
     debugLog('fetch/resize image', url);
@@ -172,18 +184,16 @@ async function fetchImageAsDataUriResized(
     await yieldToUI(0);
 
     // Download to local file first.
-    const tmp = await downloadToTempFile(url);
+    throwIfExportCancelled(options.signal);
+    tmp = await downloadToTempFile(url, options);
 
-    const run = async (w: number, q: number) =>
-      ImageManipulator.manipulateAsync(
-        tmp,
-        [{ resize: { width: w } }],
-        {
-          compress: q,
-          format: ImageManipulator.SaveFormat.JPEG,
-          base64: true,
-        }
-      );
+    const run = async (w: number, q: number) => {
+      throwIfExportCancelled(options.signal);
+      processing = ImageManipulator.manipulateAsync(tmp!, [{ resize: { width: w } }], {
+        compress: q, format: ImageManipulator.SaveFormat.JPEG, base64: true,
+      });
+      return waitForExport(processing, { ...options, timeoutMs: 30_000, stage: 'Photo preparation' });
+    };
 
     // First attempt
     let result = await run(preset.width, preset.quality);
@@ -194,10 +204,11 @@ async function fetchImageAsDataUriResized(
     if (len > 900_000) {
       debugLog('image too large, retry smaller', { url, len, preset });
       await yieldToUI(0);
+      if (result.uri) await safeDelete(result.uri);
       result = await run(Math.min(220, preset.width), Math.min(0.45, preset.quality));
     }
 
-    await safeDelete(tmp);
+    throwIfExportCancelled(options.signal);
 
     if (!result?.base64) {
       debugLog('manipulateAsync returned no base64', url);
@@ -214,8 +225,17 @@ async function fetchImageAsDataUriResized(
 
     return `data:image/jpeg;base64,${result.base64}`;
   } catch (e) {
-    debugLog('fetch/resize error', url, e);
+    throwIfExportCancelled(options.signal);
+    if ((e as Error)?.name === 'TimeoutError') throw e;
+    debugLog('fetch/resize error', e);
     return null;
+  } finally {
+    const cleanup = async (image?: ImageManipulator.ImageResult) => {
+      if (image?.uri) await safeDelete(image.uri);
+      if (tmp) await safeDelete(tmp);
+    };
+    if (processing) void processing.then(cleanup, () => cleanup()).catch(() => {});
+    else await cleanup();
   }
 }
 
@@ -223,6 +243,7 @@ export async function buildSubmissionSpreadsheetFile(
   row: SubmissionSpreadsheet,
   opts: ExportOpts = {}
 ): Promise<string> {
+  throwIfExportCancelled(opts.signal);
   const started = Date.now();
   debugLog('buildSubmissionSpreadsheetFile start', {
     store_site: row.store_site,
@@ -340,8 +361,10 @@ export async function buildSubmissionSpreadsheetFile(
   // Fetch + resize sequentially (keeps memory down)
   const dataUris: (string | null)[] = [];
   for (const url of urls) {
+    throwIfExportCancelled(opts.signal);
+    opts.onProgress?.(`Preparing photo ${dataUris.length + 1}/${urls.length}…`);
     await yieldToUI(0);
-    const dataUri = await fetchImageAsDataUriResized(url, preset);
+    const dataUri = await fetchImageAsDataUriResized(url, preset, opts);
     if (!dataUri) throw new Error(`Unable to prepare photo ${dataUris.length + 1}/${urls.length}.`);
     dataUris.push(dataUri);
   }
@@ -373,10 +396,13 @@ export async function buildSubmissionSpreadsheetFile(
   // Extra yield: the writeBuffer step is the heaviest.
   await yieldToUI(0);
 
-  const buffer = (await wb.xlsx.writeBuffer({
+  throwIfExportCancelled(opts.signal);
+  opts.onProgress?.('Writing spreadsheet…');
+  const buffer = (await waitForExport(wb.xlsx.writeBuffer({
     useStyles: false,
     useSharedStrings: false,
-  } as any)) as ArrayBuffer;
+  } as any), { ...opts, timeoutMs: 30_000, stage: 'Spreadsheet packaging' })) as ArrayBuffer;
+  throwIfExportCancelled(opts.signal);
 
   debugLog('workbook buffer ms', Date.now() - tWriteStart);
 
@@ -394,10 +420,22 @@ export async function buildSubmissionSpreadsheetFile(
   debugLog('writing file to', dest);
   const tFsStart = Date.now();
 
+  throwIfExportCancelled(opts.signal);
   const b64 = base64ArraybufferEncode(buffer);
-  await FileSystem.writeAsStringAsync(dest, b64, {
-    encoding: (FileSystem as any).EncodingType.Base64,
-  } as any);
+  const writing = FileSystem.writeAsStringAsync(dest, b64, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  try {
+    await waitForExport(writing, { ...opts, timeoutMs: 5_000, stage: 'Spreadsheet save' });
+    throwIfExportCancelled(opts.signal);
+    const info = await waitForExport(FileSystem.getInfoAsync(dest), { ...opts, timeoutMs: 5_000, stage: 'Spreadsheet verification' });
+    if (!info.exists || info.isDirectory || !Number.isFinite(info.size) || info.size <= 0) {
+      throw new Error('The spreadsheet file is missing or empty. Try again or use Save PDF.');
+    }
+  } catch (error) {
+    void writing.then(() => safeDelete(dest), () => safeDelete(dest));
+    throw error;
+  }
 
   debugLog('file written', dest, 'ms', Date.now() - tFsStart, 'totalMs', Date.now() - started);
   return dest;
@@ -422,6 +460,8 @@ export async function buildSubmissionSpreadsheetFileWithRetries(
       const dest = await buildSubmissionSpreadsheetFile(row, { ...(opts as any), imagePreset: preset });
       return dest;
     } catch (e) {
+      throwIfExportCancelled(opts.signal);
+      if ((e as Error)?.name === 'TimeoutError') throw e;
       lastErr = e;
       debugLog('XLSX build attempt failed', preset, e);
       await yieldToUI(50);

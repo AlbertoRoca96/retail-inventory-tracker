@@ -36,7 +36,9 @@ export function waitForExport<T>(
     if (options.timeoutMs !== undefined) {
       timer = setTimeout(() => {
         cleanup();
-        reject(new Error(`${options.stage || 'Spreadsheet export'} timed out. Try again or use Save PDF.`));
+        const error = new Error(`${options.stage || 'Spreadsheet export'} timed out. Try again or use Save PDF.`);
+        error.name = 'TimeoutError';
+        reject(error);
       }, options.timeoutMs);
     }
   });

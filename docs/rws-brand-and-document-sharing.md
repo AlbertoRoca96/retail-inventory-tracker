@@ -29,10 +29,10 @@ The supplied screenshot shows an iPhone Messages conversation labelled **Text Me
 From `apps/mobile`:
 
 ```cmd
-node --test scripts/document-sharing.test.mjs scripts/photo-exports.test.mjs scripts/report-integration.test.mjs scripts/spreadsheet-responsiveness.test.mjs
+node --test scripts/document-sharing.test.mjs scripts/photo-exports.test.mjs scripts/report-integration.test.mjs scripts/spreadsheet-responsiveness.test.mjs scripts/platform-exports.test.mjs
 ```
 
-63 mobile tests pass, including iOS/Android provider calls with 2.5 MB PDF and XLSX metadata, cancelled/dismissed share, missing/empty/incomplete file rejection, unique filenames, no text/print fallback, complete store/product workbook rows and the existing 20-photo export/retry checks. The tests mock native OS APIs; they do not prove real-device delivery.
+81 unit/integration tests and 54 real-browser checks now pass (see `rws-cross-platform-export-validation.md`), including iOS/Android provider calls with 2.5 MB PDF and XLSX metadata, cancelled/dismissed share, missing/empty/incomplete file rejection, unique filenames, no text/print fallback, complete store/product workbook rows and the existing 20-photo export/retry checks. The tests mock native OS APIs; they do not prove real-device delivery.
 
 Embedded PostgreSQL catalogue idempotency and existing RPC/RLS fixtures pass. Expo Doctor: 18/18. Local web, iOS Hermes and Android Hermes exports pass. Native Xcode/Gradle builds and physical sharing have **not** been run. Repository-wide TypeScript remains failing with 55 existing diagnostics; a compiler comparison against fresh main reports the same 55 and zero added diagnostics. Dependency advisories are not resolved by this task.
 

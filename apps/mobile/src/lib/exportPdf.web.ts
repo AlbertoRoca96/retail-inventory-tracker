@@ -5,6 +5,7 @@
 
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { MAX_REPORT_PHOTOS } from './reportPhotos';
+import { downloadBrowserDocument } from './browserDocuments';
 import { productExportRows, type ReportProduct } from './reportProducts';
 
 export type SubmissionPdf = {
@@ -22,7 +23,7 @@ export type SubmissionPdf = {
   on_shelf: string;
   tags: string;
   notes: string;
-  photo_urls: string[]; // up to 2
+  photo_urls: string[]; // up to 20
   // NEW: priority level shown below NOTES with colored background
   priority_level?: string | null;
 };
@@ -79,11 +80,15 @@ async function rasterizeToJPEGBytes(url?: string | null): Promise<Uint8Array | n
   let ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
+  const fitCanvas = (width: number, height: number) => {
+    const scale = Math.min(1, 1400 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+  };
   if (bitmap) {
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    ctx.drawImage(bitmap, 0, 0);
-    // bitmap.close(); // optional
+    fitCanvas(bitmap.width, bitmap.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
   } else {
     // Fallback: HTMLImageElement path (browsers generally decode respecting EXIF when rendering)
     const src = URL.createObjectURL(blob);
@@ -94,9 +99,8 @@ async function rasterizeToJPEGBytes(url?: string | null): Promise<Uint8Array | n
         el.onerror = reject;
         el.src = src;
       });
-      canvas.width = img.naturalWidth || (img.width as number);
-      canvas.height = img.naturalHeight || (img.height as number);
-      ctx.drawImage(img, 0, 0);
+      fitCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     } catch {
       URL.revokeObjectURL(src);
       return null;
@@ -111,34 +115,8 @@ async function rasterizeToJPEGBytes(url?: string | null): Promise<Uint8Array | n
 
 // A safer, multi-strategy downloader for mobile Safari.
 function downloadBlobWithFallback(blob: Blob, name: string) {
-  try {
-    // Primary: invisible <a download> click.
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    // Keep it in DOM briefly — some Safari builds require it to exist.
-    document.body.appendChild(a);
-    a.click();
-    // If the click is ignored, fallback below will still run on next tick.
-    setTimeout(() => {
-      a.remove();
-      URL.revokeObjectURL(url);
-    }, 1500);
-  } catch {
-    // no-op, fall through to the window.open fallback below
-  }
-
-  // Fallback: open in a new tab (often works on iOS Safari when programmatic clicks are blocked).
-  // If the primary path succeeded, this will just open an already-revoked URL (no effect).
-  try {
-    const altUrl = URL.createObjectURL(blob);
-    const w = window.open(altUrl, '_blank');
-    // If window.open is blocked, there isn't a better pure-web fallback here.
-    setTimeout(() => URL.revokeObjectURL(altUrl), 3000);
-  } catch {
-    // swallow
-  }
+  // Do not also open a second tab: that caused duplicate actions/pop-up blocking.
+  downloadBrowserDocument(blob, name);
 }
 
 /** Map "1|2|3" to a soft fill color (value cell background). */

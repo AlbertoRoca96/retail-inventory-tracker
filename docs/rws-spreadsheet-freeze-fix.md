@@ -28,12 +28,12 @@ The existing Objective-C module already runs on Expo's background serial method 
 
 ```cmd
 cd /d C:\Users\alroc\retail-inventory-tracker-actual\apps\mobile
-node --test scripts/document-sharing.test.mjs scripts/photo-exports.test.mjs scripts/report-integration.test.mjs scripts/spreadsheet-responsiveness.test.mjs
+node --test scripts/document-sharing.test.mjs scripts/photo-exports.test.mjs scripts/report-integration.test.mjs scripts/spreadsheet-responsiveness.test.mjs scripts/platform-exports.test.mjs
 ```
 
 The new tests exercise 0-, 2- and 20-photo native handoffs, valid cache destinations, missing storage, HTTP failures, 5/30-second timeouts using fake timers, cancellation during download/write, deferred input cleanup, duplicate taps, retry after failure, and no late share/navigation after cancel, blur or unmount. Component/hook tests use a lightweight lifecycle harness and native API mocks; they are not physical-device responsiveness or Xcode compilation evidence.
 
-Verified locally: **63 mobile/export tests pass**, Expo Doctor **18/18**, and web/iOS/Android JavaScript exports pass. Repository-wide TypeScript retains 55 pre-existing diagnostics, with none in changed feature files. The test suite and bundle checks are not native compilation or physical-device evidence.
+Verified locally: **81 unit/integration tests and 54 real-browser checks pass**, Expo Doctor **18/18**, and web/iOS/Android JavaScript exports pass. The follow-up cross-platform results and limits are in `rws-cross-platform-export-validation.md`. Repository-wide TypeScript retains 55 pre-existing diagnostics, with none in changed feature files. The test suite and bundle checks are not native compilation or physical-device evidence.
 
 ## Tester handoff
 

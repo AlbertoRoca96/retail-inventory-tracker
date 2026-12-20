@@ -17,6 +17,7 @@ function load(file, mocks = {}) {
     require: name => {
       if (name in mocks) return mocks[name];
       if (name === './exportTask' || name === '../lib/exportTask') return load('src/lib/exportTask.ts');
+      if (name === '../lib/browserDocuments') return load('src/lib/browserDocuments.ts');
       if (name === './reportPhotos') return { MAX_REPORT_PHOTOS: 20 };
       if (name === './reportProducts') return load('src/lib/reportProducts.ts');
       return require(name);
@@ -239,7 +240,7 @@ function actionsHarness(pending) {
   const calls = { builds: 0, shares: [], routes: [], alerts: [], notices: [] };
   let blur;
   const mod = load('src/components/SubmissionSpreadsheetActions.tsx', {
-    react: { useCallback: callback => callback },
+    react: { useCallback: callback => callback, useState: () => [null, () => {}] },
     'react-native': {
       Platform: { OS: 'ios' }, View: 'View', Text: 'Text', ActivityIndicator: 'ActivityIndicator',
       Alert: { alert: (...args) => calls.alerts.push(args) },

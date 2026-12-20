@@ -206,6 +206,7 @@ test('native fallback workbook contains every store/product detail, including ze
     'expo-file-system/legacy': {
       documentDirectory: 'file:///docs/', EncodingType: { Base64: 'base64' },
       makeDirectoryAsync: async () => {}, writeAsStringAsync: async () => {},
+      getInfoAsync: async () => ({ exists: true, isDirectory: false, size: 1024 }),
     },
   });
   await mod.buildSubmissionSpreadsheetFile({

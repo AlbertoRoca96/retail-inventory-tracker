@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import LogoHeader from '../../src/components/LogoHeader';
@@ -8,6 +8,7 @@ import { supabase } from '../../src/lib/supabase';
 import { colors, theme, typography } from '../../src/theme';
 import { sendExcelFileAttachmentMessageFromPath } from '../../src/lib/chat';
 import { sendDirectFileAttachmentFromPath } from '../../src/lib/directMessages';
+import { hasBrowserAttachment, retainBrowserAttachment } from '../../src/lib/browserDocuments';
 
 type TargetRow =
   | { kind: 'team_chat' }
@@ -27,12 +28,19 @@ export default function SendAttachmentPicker() {
   const [members, setMembers] = useState<{ user_id: string; display_name?: string | null; email?: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const sendingLock = useRef(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const teamId = typeof params.teamId === 'string' ? params.teamId : '';
   const submissionId = typeof params.submissionId === 'string' ? params.submissionId : '';
   const localPath = typeof params.localPath === 'string' ? params.localPath : '';
   const fileName = typeof params.fileName === 'string' ? params.fileName : 'attachment.xlsx';
   const type = typeof params.type === 'string' ? params.type : 'excel';
+  const attachmentAvailable = !!localPath && (Platform.OS !== 'web' || hasBrowserAttachment(localPath));
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return retainBrowserAttachment(localPath);
+  }, [localPath]);
 
   const rows = useMemo<TargetRow[]>(() => {
     const out: TargetRow[] = [{ kind: 'team_chat' }];
@@ -50,7 +58,7 @@ export default function SendAttachmentPicker() {
 
   useEffect(() => {
     if (!ready || !session?.user) return;
-    if (!teamId || !localPath) {
+    if (!teamId || !attachmentAvailable) {
       setLoading(false);
       return;
     }
@@ -76,16 +84,18 @@ export default function SendAttachmentPicker() {
     return () => {
       cancelled = true;
     };
-  }, [ready, session?.user?.id, teamId, localPath]);
+  }, [ready, session?.user?.id, teamId, localPath, attachmentAvailable]);
 
   const doSend = async (target: TargetRow) => {
-    if (sending) return;
-    if (!teamId || !localPath) {
-      Alert.alert('Missing data', 'Missing teamId or localPath. Try exporting again.');
+    if (sendingLock.current) return;
+    if (!teamId || !attachmentAvailable) {
+      Alert.alert('Missing attachment', 'The temporary attachment is unavailable. Go back and export the report again.');
       return;
     }
 
+    sendingLock.current = true;
     try {
+      setSendError(null);
       setSending(true);
 
       if (target.kind === 'team_chat') {
@@ -120,8 +130,11 @@ export default function SendAttachmentPicker() {
         return;
       }
     } catch (err: any) {
-      Alert.alert('Send failed', err?.message || 'Unable to send attachment.');
+      const message = err?.message || 'Unable to send attachment.';
+      setSendError(message);
+      Alert.alert('Send failed', message);
     } finally {
+      sendingLock.current = false;
       setSending(false);
     }
   };
@@ -156,15 +169,16 @@ export default function SendAttachmentPicker() {
   return (
     <SafeAreaView style={styles.safe}>
       <LogoHeader title="Send to chat" subtitle={fileName} />
+      {sendError ? <Text accessibilityRole="alert" style={{ color: '#b91c1c', padding: 16 }}>{sendError}</Text> : null}
 
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={theme.colors.blue} />
           <Text style={styles.loadingText}>Loading recipients…</Text>
         </View>
-      ) : !teamId || !localPath ? (
+      ) : !teamId || !attachmentAvailable ? (
         <View style={styles.center}>
-          <Text style={styles.loadingText}>Missing teamId/localPath. Go back and try again.</Text>
+          <Text style={styles.loadingText}>The temporary attachment is unavailable. Go back and export the report again.</Text>
         </View>
       ) : (
         <FlatList
